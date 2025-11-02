@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Homophily and Influence Animation</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        #network {
+            width: 700px;
+            height: 500px;
+            border: 1px solid #ccc;
+            margin: 20px auto;
+            background: #f9f9f9;
+        }
+        button {
+            margin: 10px;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            background: #007BFF;
+            color: white;
+            border-radius: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        #controls {
+            margin-bottom: 20px;
+        }
+        h2 {
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <h2>Homophily and Influence in Social Networks</h2>
+    <div id="controls">
+        <button onclick="startHomophily()">Run Homophily</button>
+        <button onclick="startInfluence()">Run Influence</button>
+        <button onclick="resetNetwork()">Reset</button>
+    </div>
+    <div id="network"></div>
+
+    <!-- Libraries -->
+    <script src="https://visjs.github.io/vis-network/standalone/umd/vis-network.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+    <script>
+        // Initialize nodes with random traits (colors)
+        const colors = ['red', 'blue', 'yellow'];
+        const nodes = new vis.DataSet(
+            Array.from({ length: 12 }, (_, i) => ({
+                id: i + 1,
+                label: `${i + 1}`,
+                trait: colors[Math.floor(Math.random() * colors.length)],
+                color: { background: colors[Math.floor(Math.random() * colors.length)] },
+                size: 15
+            }))
+        );
+
+        // Initialize empty edges
+        const edges = new vis.DataSet([]);
+
+        // Set up the network
+        const container = document.getElementById('network');
+        const data = { nodes: nodes, edges: edges };
+        const options = {
+            nodes: {
+                shape: 'dot',
+                font: { size: 14, color: '#333' },
+                borderWidth: 2
+            },
+            edges: {
+                width: 2,
+                color: { color: '#666', highlight: '#333' }
+            },
+            physics: {
+                enabled: true,
+                barnesHut: {
+                    gravitationalConstant: -2000,
+                    springLength: 100
+                }
+            },
+            manipulation: { enabled: false }
+        };
+        const network = new vis.Network(container, data, options);
+
+        // Animation control
+        let animationInterval = null;
+
+        // Reset the network
+        function resetNetwork() {
+            clearInterval(animationInterval);
+            edges.clear();
+            nodes.update(
+                nodes.get().map(node => ({
+                    id: node.id,
+                    trait: colors[Math.floor(Math.random() * colors.length)],
+                    color: { background: colors[Math.floor(Math.random() * colors.length)] },
+                    size: 15
+                }))
+            );
+        }
+
+        // Homophily: Form edges based on trait similarity
+        function startHomophily() {
+            clearInterval(animationInterval);
+            edges.clear();
+            const maxEdges = 20; // Limit to avoid over-cluttering
+            let edgeCount = 0;
+
+            animationInterval = setInterval(() => {
+                if (edgeCount >= maxEdges) {
+                    clearInterval(animationInterval);
+                    return;
+                }
+
+                // Select random node pairs
+                const nodeIds = nodes.getIds();
+                const node1Id = nodeIds[Math.floor(Math.random() * nodeIds.length)];
+                const node2Id = nodeIds[Math.floor(Math.random() * nodeIds.length)];
+
+                if (node1Id !== node2Id && !edgeExists(node1Id, node2Id)) {
+                    const node1 = nodes.get(node1Id);
+                    const node2 = nodes.get(node2Id);
+
+                    // Higher probability to connect if traits match
+                    const prob = node1.trait === node2.trait ? 0.8 : 0.2;
+                    if (Math.random() < prob) {
+                        edges.add({ from: node1Id, to: node2Id });
+                        edgeCount++;
+                        animateEdge(node1Id, node2Id);
+                    }
+                }
+            }, 500);
+        }
+
+        // Check if edge already exists
+        function edgeExists(from, to) {
+            return edges.get().some(edge => 
+                (edge.from === from && edge.to === to) || 
+                (edge.from === to && edge.to === from)
+            );
+        }
+
+        // Influence: Nodes adopt neighbors' traits
+        function startInfluence() {
+            clearInterval(animationInterval);
+            let step = 0;
+            const maxSteps = 10;
+
+            animationInterval = setInterval(() => {
+                if (step >= maxSteps) {
+                    clearInterval(animationInterval);
+                    return;
+                }
+
+                const updates = [];
+                nodes.get().forEach(node => {
+                    // Get neighbors
+                    const neighborIds = edges
+                        .get()
+                        .filter(edge => edge.from === node.id || edge.to === node.id)
+                        .map(edge => (edge.from === node.id ? edge.to : edge.from));
+                    
+                    if (neighborIds.length > 0) {
+                        // Count neighbor traits
+                        const traitCounts = {};
+                        colors.forEach(color => (traitCounts[color] = 0));
+                        neighborIds.forEach(nId => {
+                            const neighborTrait = nodes.get(nId).trait;
+                            traitCounts[neighborTrait]++;
+                        });
+
+                        // Find most common trait
+                        let maxCount = 0;
+                        let dominantTrait = node.trait;
+                        for (let trait in traitCounts) {
+                            if (traitCounts[trait] > maxCount) {
+                                maxCount = traitCounts[trait];
+                                dominantTrait = trait;
+                            }
+                        }
+
+                        // Update trait with probability
+                        if (dominantTrait !== node.trait && Math.random() < 0.5) {
+                            updates.push({
+                                id: node.id,
+                                trait: dominantTrait,
+                                color: { background: dominantTrait },
+                                size: 20
+                            });
+                        }
+                    }
+                });
+
+                // Apply updates and animate
+                updates.forEach(update => {
+                    nodes.update(update);
+                    animateNode(update.id);
+                });
+
+                step++;
+                if (updates.length === 0) {
+                    clearInterval(animationInterval);
+                }
+            }, 1000);
+        }
+
+        // Animate edge creation
+        function animateEdge(from, to) {
+            const edgeId = `temp_${from}_${to}`;
+            edges.add({ id: edgeId, from, to, color: { color: 'orange' }, width: 4 });
+            setTimeout(() => {
+                edges.update({ id: edgeId, color: { color: '#666' }, width: 2 });
+            }, 300);
+        }
+
+        // Animate node change
+        function animateNode(nodeId) {
+            const node = nodes.get(nodeId);
+            nodes.update({ id: nodeId, size: 25 });
+            setTimeout(() => {
+                nodes.update({ id: nodeId, size: 15 });
+            }, 500);
+        }
+    </script>
+</body>
+</html>
